@@ -1,0 +1,18 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	dbconnector "github.com/SORNISITH/db-connector"
+)
+
+func openDatabase(ctx context.Context) (*dbconnector.Connector, error) {
+	return dbconnector.Open(ctx, dbconnector.Config{
+		Dialect:         dbconnector.SQLite,
+		DSN:             "auth.db",
+		MaxOpenConns:    10,
+		MaxIdleConns:    5,
+		ConnMaxLifetime: 30 * time.Minute,
+	})
+}
