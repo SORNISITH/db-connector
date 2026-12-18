@@ -1,4 +1,9 @@
-// Package dbconnector opens SQLite, PostgreSQL, and MySQL connections.
+// Package dbconnector:
+//
+//	c, err := dbconnector.Open(ctx, dbconnector.ConfigFromEnv())
+//	c, err := dbconnector.Open(ctx, dbconnector.Config{Dialect: dbconnector.PostgreSQL, DSN: "postgres://..."})
+//	defer c.Close()
+//	r.GET("/api/db/status", gin.WrapH(c.StatusHandler()))
 package dbconnector
 
 import (
@@ -22,8 +27,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Dialect identifies the SQL database backend.
-type Dialect string
+// Dialect identifies the SQL database backend. It aliases string so modules
+// sharing a database connection can pass the selected dialect directly.
+type Dialect = string
 
 const (
 	SQLite     Dialect = "sqlite"
@@ -36,21 +42,14 @@ const DefaultSQLiteDSN = "auth.db"
 
 var validTableName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-// Config configures the connector using Config -> New(config) -> Init(ctx).
 type Config struct {
-	// DB is an existing connection. When nil, Init opens one using
-	// Dialect/DSN/DriverName and closes it on Close.
-	DB *sql.DB
-	// Dialect selects sqlite (default), postgres/postgresql, or mysql.
-	Dialect Dialect
-	// DSN is used when DB is nil. SQLite defaults to DefaultSQLiteDSN.
-	DSN string
-	// DriverName overrides the registered database/sql driver name.
-	DriverName string
-	// Optional connection pool settings; zero values leave database/sql defaults.
-	MaxOpenConns    int
-	MaxIdleConns    int
-	ConnMaxLifetime time.Duration
+	DB              *sql.DB       // existing; nil -> open DSN
+	Dialect         Dialect       // "sqlite" (default) | "postgres" | "mysql"
+	DSN             string        // "auth.db"
+	DriverName      string        // override driver
+	MaxOpenConns    int           // 10
+	MaxIdleConns    int           // 5
+	ConnMaxLifetime time.Duration // 30 * time.Minute
 }
 
 // Status is a point-in-time connection and schema check result.
@@ -66,7 +65,6 @@ type Status struct {
 	Error      string    `json:"error,omitempty"`
 }
 
-// Connector owns a database connection and provides status and schema helpers.
 type Connector struct {
 	Config
 	ownsDB bool
@@ -86,7 +84,7 @@ func ParseDialect(raw string) (Dialect, error) {
 	}
 }
 
-// ConfigFromEnv builds connector settings from environment variables.
+// ConfigFromEnv: DB_DIALECT DB_DSN|DATABASE_URL DB_DRIVER POSTGRES_* MYSQL_* DB_MAX_OPEN_CONNS DB_MAX_IDLE_CONNS DB_CONN_MAX_LIFETIME
 func ConfigFromEnv() Config {
 	dialectText := strings.TrimSpace(os.Getenv("DB_DIALECT"))
 	dsn := firstEnv("DB_DSN", "DATABASE_URL")
@@ -154,12 +152,11 @@ func ConfigFromEnv() Config {
 	return config
 }
 
-// New creates a Connector. Call Init before using it.
 func New(config Config) *Connector {
 	return &Connector{Config: config}
 }
 
-// Open creates and initializes a Connector.
+// Open: New(config) + Init(ctx)
 func Open(ctx context.Context, config Config) (*Connector, error) {
 	connector := New(config)
 	if err := connector.Init(ctx); err != nil {
@@ -168,12 +165,11 @@ func Open(ctx context.Context, config Config) (*Connector, error) {
 	return connector, nil
 }
 
-// InitFromEnv builds Config from environment variables and initializes it.
+// InitFromEnv: Open(ctx, ConfigFromEnv())
 func InitFromEnv(ctx context.Context) (*Connector, error) {
 	return Open(ctx, ConfigFromEnv())
 }
 
-// Init validates settings, opens the database, and verifies the connection.
 func (c *Connector) Init(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()

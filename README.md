@@ -1,7 +1,5 @@
 # db-connector
 
-![db-connector](screenshot.png)
-
 ## Configuration
 
 ```go
@@ -12,7 +10,7 @@ if err != nil {
 defer connector.Close()
 ```
 
-Or explicit config:
+Explicit:
 
 ```go
 connector, err := dbconnector.Open(ctx, dbconnector.Config{
@@ -62,7 +60,18 @@ connector, err := dbconnector.Open(ctx, dbconnector.Config{
 - `(c *Connector) Status(ctx context.Context) Status`
 - `(c *Connector) StatusHandler() http.Handler`
 
-## Endpoints & Docker
+## Endpoints
 
-- `StatusHandler()` — `GET` JSON health/tables (`200` healthy, `503` unhealthy; mounted at `/api/db/status` in demo)
-- `make up` / `make down` / `make psql` / `make mysql` / `make adminer` / `make test`
+| Method | Path | Returns |
+| --- | --- | --- |
+| `GET` | `/api/db/status` (demo, `StatusHandler()`) | health + tables, `200` / `503` |
+
+```go
+router.GET("/api/db/status", gin.WrapH(connector.StatusHandler()))
+```
+
+## Docker
+
+```bash
+make up | down | psql | mysql | adminer | test
+```
