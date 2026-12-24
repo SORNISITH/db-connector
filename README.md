@@ -45,6 +45,12 @@ connector, err := dbconnector.Open(ctx, dbconnector.Config{
 | `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` | MySQL DSN parts |
 | `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME` | Pool settings |
 
+## Custom
+
+```go
+connector, err := dbconnector.Open(ctx, dbconnector.Config{DB: existingDB, Dialect: dbconnector.MySQL})
+```
+
 ## API
 
 - `dbconnector.InitFromEnv(ctx context.Context) (*Connector, error)`

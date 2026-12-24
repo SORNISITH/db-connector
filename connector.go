@@ -27,8 +27,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Dialect identifies the SQL database backend. It aliases string so modules
-// sharing a database connection can pass the selected dialect directly.
+// Dialect [Public]: SQL database type.
 type Dialect = string
 
 const (
@@ -37,11 +36,12 @@ const (
 	PostgreSQL Dialect = "postgres"
 )
 
-// DefaultSQLiteDSN is used when SQLite is selected without a DSN.
+// DefaultSQLiteDSN [Public]: used when SQLite is selected without a DSN.
 const DefaultSQLiteDSN = "auth.db"
 
 var validTableName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
+// Config [Public]: settings and dependencies.
 type Config struct {
 	DB              *sql.DB       // existing; nil -> open DSN
 	Dialect         Dialect       // "sqlite" (default) | "postgres" | "mysql"
@@ -52,7 +52,7 @@ type Config struct {
 	ConnMaxLifetime time.Duration // 30 * time.Minute
 }
 
-// Status is a point-in-time connection and schema check result.
+// Status [Public]: result of a database check.
 type Status struct {
 	Connected  bool      `json:"connected"`
 	OK         bool      `json:"ok"`
@@ -65,12 +65,13 @@ type Status struct {
 	Error      string    `json:"error,omitempty"`
 }
 
+// Connector [Public]: database connection.
 type Connector struct {
 	Config
 	ownsDB bool
 }
 
-// ParseDialect normalizes supported dialect names. Empty defaults to SQLite.
+// ParseDialect [Public]: checks a dialect name, empty means SQLite.
 func ParseDialect(raw string) (Dialect, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "sqlite", "sqlite3":
@@ -84,7 +85,7 @@ func ParseDialect(raw string) (Dialect, error) {
 	}
 }
 
-// ConfigFromEnv: DB_DIALECT DB_DSN|DATABASE_URL DB_DRIVER POSTGRES_* MYSQL_* DB_MAX_OPEN_CONNS DB_MAX_IDLE_CONNS DB_CONN_MAX_LIFETIME
+// ConfigFromEnv [Public]: builds Config from environment variables.
 func ConfigFromEnv() Config {
 	dialectText := strings.TrimSpace(os.Getenv("DB_DIALECT"))
 	dsn := firstEnv("DB_DSN", "DATABASE_URL")
@@ -100,7 +101,7 @@ func ConfigFromEnv() Config {
 	}
 	dialect, err := ParseDialect(dialectText)
 	if err != nil {
-		// Preserve the invalid value so Init returns a clear error.
+		// Keeps the invalid value for Init to report.
 		dialect = Dialect(strings.ToLower(strings.TrimSpace(dialectText)))
 	}
 
@@ -152,11 +153,12 @@ func ConfigFromEnv() Config {
 	return config
 }
 
+// New [Public]: creates the connector.
 func New(config Config) *Connector {
 	return &Connector{Config: config}
 }
 
-// Open: New(config) + Init(ctx)
+// Open [Public]: creates the connector and connects.
 func Open(ctx context.Context, config Config) (*Connector, error) {
 	connector := New(config)
 	if err := connector.Init(ctx); err != nil {
@@ -165,11 +167,12 @@ func Open(ctx context.Context, config Config) (*Connector, error) {
 	return connector, nil
 }
 
-// InitFromEnv: Open(ctx, ConfigFromEnv())
+// InitFromEnv [Public]: connects with settings from environment variables.
 func InitFromEnv(ctx context.Context) (*Connector, error) {
 	return Open(ctx, ConfigFromEnv())
 }
 
+// Init [Public]: opens and checks the connection.
 func (c *Connector) Init(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -237,7 +240,7 @@ func (c *Connector) Init(ctx context.Context) error {
 	return nil
 }
 
-// Close closes the connection when Connector opened it.
+// Close [Public]: closes the connection opened by Connector.
 func (c *Connector) Close() error {
 	if c == nil || c.DB == nil || !c.ownsDB {
 		return nil
@@ -246,7 +249,7 @@ func (c *Connector) Close() error {
 	return c.DB.Close()
 }
 
-// Ping verifies the current connection.
+// Ping [Public]: verifies the current connection.
 func (c *Connector) Ping(ctx context.Context) error {
 	if c == nil || c.DB == nil {
 		return errors.New("db-connector: call Init before using Connector")
@@ -257,7 +260,7 @@ func (c *Connector) Ping(ctx context.Context) error {
 	return c.DB.PingContext(ctx)
 }
 
-// Tables lists user tables in the active schema, sorted by name.
+// Tables [Public]: lists user tables in the active schema, sorted by name.
 func (c *Connector) Tables(ctx context.Context) ([]string, error) {
 	if c == nil || c.DB == nil {
 		return nil, errors.New("db-connector: call Init before using Connector")
@@ -301,7 +304,7 @@ func (c *Connector) Tables(ctx context.Context) ([]string, error) {
 	return tables, nil
 }
 
-// TableExists reports whether a user table with the given name exists.
+// TableExists [Public]: reports whether a user table with the given name exists.
 func (c *Connector) TableExists(ctx context.Context, table string) (bool, error) {
 	if c == nil || c.DB == nil {
 		return false, errors.New("db-connector: call Init before using Connector")
@@ -332,7 +335,7 @@ func (c *Connector) TableExists(ctx context.Context, table string) (bool, error)
 	return count > 0, nil
 }
 
-// Status pings the database and reports connection state plus discovered tables.
+// Status [Public]: result of a database check.
 func (c *Connector) Status(ctx context.Context) Status {
 	status := Status{
 		Tables:    []string{},
@@ -366,7 +369,7 @@ func (c *Connector) Status(ctx context.Context) Status {
 	return status
 }
 
-// StatusHandler serves the current database status as JSON.
+// StatusHandler [Public]: serves the current database status as JSON.
 func (c *Connector) StatusHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -384,6 +387,7 @@ func (c *Connector) StatusHandler() http.Handler {
 	})
 }
 
+// applyPool [Private]: sets the connection pool limits.
 func applyPool(db *sql.DB, config Config) {
 	if db == nil {
 		return
@@ -399,6 +403,7 @@ func applyPool(db *sql.DB, config Config) {
 	}
 }
 
+// normalizeMySQLDSN [Private]: converts a MySQL URL to a driver DSN.
 func normalizeMySQLDSN(dsn string) (string, error) {
 	if !strings.HasPrefix(dsn, "mysql://") {
 		return dsn, nil
@@ -429,7 +434,7 @@ func normalizeMySQLDSN(dsn string) (string, error) {
 	return normalized, nil
 }
 
-// sqlitePragmas enables SQLite busy waiting, WAL, and foreign keys.
+// sqlitePragmas [Private]: adds the default SQLite settings to the DSN.
 func sqlitePragmas(dsn string) string {
 	if strings.Contains(dsn, "_pragma=busy_timeout") {
 		return dsn
@@ -441,6 +446,7 @@ func sqlitePragmas(dsn string) string {
 	return dsn + separator + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate"
 }
 
+// ensureSQLiteDir [Private]: creates the folder of the SQLite file.
 func ensureSQLiteDir(dsn string) error {
 	path := dsn
 	if index := strings.IndexByte(path, '?'); index >= 0 {
@@ -457,6 +463,7 @@ func ensureSQLiteDir(dsn string) error {
 	return os.MkdirAll(dir, 0o755)
 }
 
+// firstEnv [Private]: returns the first variable that is set.
 func firstEnv(names ...string) string {
 	for _, name := range names {
 		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
@@ -466,6 +473,7 @@ func firstEnv(names ...string) string {
 	return ""
 }
 
+// envOrDefault [Private]: reads a variable or returns the default.
 func envOrDefault(name, fallback string) string {
 	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
 		return value
@@ -473,6 +481,7 @@ func envOrDefault(name, fallback string) string {
 	return fallback
 }
 
+// envPositiveInt [Private]: reads a positive number.
 func envPositiveInt(name string) int {
 	raw := strings.TrimSpace(os.Getenv(name))
 	if raw == "" {
