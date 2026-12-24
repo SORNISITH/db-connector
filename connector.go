@@ -7,6 +7,7 @@
 package dbconnector
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -47,9 +48,9 @@ type Config struct {
 	Dialect         Dialect       // "sqlite" (default) | "postgres" | "mysql"
 	DSN             string        // "auth.db"
 	DriverName      string        // override driver
-	MaxOpenConns    int           // 10
-	MaxIdleConns    int           // 5
-	ConnMaxLifetime time.Duration // 30 * time.Minute
+	MaxOpenConns    int           // 10 (default; SQLite: no limit), < 0 no limit
+	MaxIdleConns    int           // 5 (default; SQLite: 2)
+	ConnMaxLifetime time.Duration // 30 * time.Minute (default; SQLite: no limit), < 0 no limit
 	envErr          error         // bad variables, returned by Init
 }
 
@@ -222,7 +223,7 @@ func (c *Connector) Init(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("db-connector: open %s: %w", driverName, err)
 		}
-		applyPool(db, c.Config)
+		applyPool(db, poolDefaults(c.Config, dialect))
 		if err := db.PingContext(ctx); err != nil {
 			_ = db.Close()
 			return fmt.Errorf("db-connector: connect %s: %w", dialect, err)
@@ -386,6 +387,17 @@ func (c *Connector) StatusHandler() http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(status)
 	})
+}
+
+// poolDefaults [Private]: fills empty pool limits for database servers.
+func poolDefaults(config Config, dialect Dialect) Config {
+	if dialect == SQLite {
+		return config
+	}
+	config.MaxOpenConns = cmp.Or(config.MaxOpenConns, 10)
+	config.MaxIdleConns = cmp.Or(config.MaxIdleConns, 5)
+	config.ConnMaxLifetime = cmp.Or(config.ConnMaxLifetime, 30*time.Minute)
+	return config
 }
 
 // applyPool [Private]: sets the connection pool limits.

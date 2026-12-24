@@ -449,3 +449,21 @@ func TestInitReportsEveryBadVariable(t *testing.T) {
 		}
 	}
 }
+
+func TestPoolDefaults(t *testing.T) {
+	for _, c := range []struct {
+		config  Config
+		dialect Dialect
+		want    int
+	}{{Config{}, PostgreSQL, 10}, {Config{MaxOpenConns: 7}, MySQL, 7}, {Config{MaxOpenConns: -1}, MySQL, 0}, {Config{}, SQLite, 0}} {
+		db, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		applyPool(db, poolDefaults(c.config, c.dialect))
+		if got := db.Stats().MaxOpenConnections; got != c.want {
+			t.Errorf("%s %d: max open = %d, want %d", c.dialect, c.config.MaxOpenConns, got, c.want)
+		}
+		_ = db.Close()
+	}
+}

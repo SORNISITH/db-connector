@@ -32,9 +32,9 @@ connector, err := dbconnector.Open(ctx, dbconnector.Config{
 | `Dialect` | `Dialect` | `sqlite` (default), `postgres`, `mysql` |
 | `DSN` | `string` | Default `"auth.db"` for SQLite |
 | `DriverName` | `string` | Optional `database/sql` driver override |
-| `MaxOpenConns` | `int` | Pool max open connections |
-| `MaxIdleConns` | `int` | Pool max idle connections |
-| `ConnMaxLifetime` | `time.Duration` | Pool max connection lifetime |
+| `MaxOpenConns` | `int` | `10`; SQLite: no limit; `< 0` no limit; your own `DB`: unchanged |
+| `MaxIdleConns` | `int` | `5`; SQLite: `2`; your own `DB`: unchanged |
+| `ConnMaxLifetime` | `time.Duration` | `30m`; SQLite: no limit; `< 0` no limit; your own `DB`: unchanged |
 
 ### Environment Variables
 
