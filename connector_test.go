@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -430,5 +431,21 @@ func setEnv(t *testing.T, values map[string]string) {
 	t.Helper()
 	for key, value := range values {
 		t.Setenv(key, value)
+	}
+}
+
+func TestInitReportsEveryBadVariable(t *testing.T) {
+	bad := map[string]string{"DB_DIALECT": "oracle", "DB_MAX_OPEN_CONNS": "abc", "DB_MAX_IDLE_CONNS": "-1", "DB_CONN_MAX_LIFETIME": "soon"}
+	for name, value := range bad {
+		t.Setenv(name, value)
+	}
+	_, err := Open(context.Background(), ConfigFromEnv())
+	if err == nil {
+		t.Fatal("bad settings accepted")
+	}
+	for _, value := range bad {
+		if !strings.Contains(err.Error(), strconv.Quote(value)) {
+			t.Errorf("%q is not reported in: %v", value, err)
+		}
 	}
 }

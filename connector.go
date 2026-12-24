@@ -50,6 +50,7 @@ type Config struct {
 	MaxOpenConns    int           // 10
 	MaxIdleConns    int           // 5
 	ConnMaxLifetime time.Duration // 30 * time.Minute
+	envErr          error         // bad variables, returned by Init
 }
 
 // Status [Public]: result of a database check.
@@ -137,19 +138,19 @@ func ConfigFromEnv() Config {
 				user, password, net.JoinHostPort(host, port), database)
 		}
 	}
-	if n := envPositiveInt("DB_MAX_OPEN_CONNS"); n > 0 {
-		config.MaxOpenConns = n
-	}
-	if n := envPositiveInt("DB_MAX_IDLE_CONNS"); n > 0 {
-		config.MaxIdleConns = n
-	}
+	var maxOpenErr, maxIdleErr, lifetimeErr error
+	config.MaxOpenConns, maxOpenErr = envPositiveInt("DB_MAX_OPEN_CONNS")
+	config.MaxIdleConns, maxIdleErr = envPositiveInt("DB_MAX_IDLE_CONNS")
 	if raw := strings.TrimSpace(os.Getenv("DB_CONN_MAX_LIFETIME")); raw != "" {
 		if duration, err := time.ParseDuration(raw); err == nil && duration > 0 {
 			config.ConnMaxLifetime = duration
 		} else if seconds, err := strconv.Atoi(raw); err == nil && seconds > 0 {
 			config.ConnMaxLifetime = time.Duration(seconds) * time.Second
+		} else {
+			lifetimeErr = fmt.Errorf("db-connector: DB_CONN_MAX_LIFETIME must be a positive duration like 30m (got %q)", raw)
 		}
 	}
+	config.envErr = errors.Join(maxOpenErr, maxIdleErr, lifetimeErr)
 	return config
 }
 
@@ -178,7 +179,7 @@ func (c *Connector) Init(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	dialect, err := ParseDialect(string(c.Dialect))
-	if err != nil {
+	if err := errors.Join(err, c.envErr); err != nil {
 		return err
 	}
 	driverName := strings.TrimSpace(c.DriverName)
@@ -482,14 +483,14 @@ func envOrDefault(name, fallback string) string {
 }
 
 // envPositiveInt [Private]: reads a positive number.
-func envPositiveInt(name string) int {
+func envPositiveInt(name string) (int, error) {
 	raw := strings.TrimSpace(os.Getenv(name))
 	if raw == "" {
-		return 0
+		return 0, nil
 	}
 	value, err := strconv.Atoi(raw)
 	if err != nil || value <= 0 {
-		return 0
+		return 0, fmt.Errorf("db-connector: %s must be a positive number (got %q)", name, raw)
 	}
-	return value
+	return value, nil
 }

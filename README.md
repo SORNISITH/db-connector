@@ -1,4 +1,6 @@
-# db-connector
+# db-connector: One database connection for Go
+
+Opens SQLite, PostgreSQL or MySQL from a config or environment variables. It gives you a normal `*sql.DB` to share between modules, and a status handler that shows if the database is healthy.
 
 ## Configuration
 
@@ -43,7 +45,7 @@ connector, err := dbconnector.Open(ctx, dbconnector.Config{
 | `DB_DRIVER` | Driver override |
 | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SSLMODE` | PostgreSQL DSN parts |
 | `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` | MySQL DSN parts |
-| `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME` | Pool settings |
+| `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME` | Pool settings; a bad value is an error in `Init` |
 
 ## Custom
 
