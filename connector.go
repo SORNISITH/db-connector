@@ -3,7 +3,7 @@
 //	c, err := dbconnector.Open(ctx, dbconnector.ConfigFromEnv())
 //	c, err := dbconnector.Open(ctx, dbconnector.Config{Dialect: dbconnector.PostgreSQL, DSN: "postgres://..."})
 //	defer c.Close()
-//	r.GET("/api/db/status", gin.WrapH(c.StatusHandler()))
+//	r.GET("/api/db/status", perms.Require("perm", "manage"), gin.WrapH(c.StatusHandler()))
 package dbconnector
 
 import (
@@ -120,7 +120,7 @@ func ConfigFromEnv() Config {
 			user := envOrDefault("POSTGRES_USER", "nzshare")
 			password := envOrDefault("POSTGRES_PASSWORD", "nzshare")
 			database := envOrDefault("POSTGRES_DB", "nzshare")
-			sslmode := envOrDefault("POSTGRES_SSLMODE", "disable")
+			sslmode := envOrDefault("POSTGRES_SSLMODE", map[bool]string{true: "disable", false: "require"}[privateHost(host)])
 			u := &url.URL{
 				Scheme:   "postgres",
 				User:     url.UserPassword(user, password),
@@ -137,6 +137,9 @@ func ConfigFromEnv() Config {
 			database := envOrDefault("MYSQL_DATABASE", "nzshare")
 			config.DSN = fmt.Sprintf("%s:%s@tcp(%s)/%s?parseTime=true",
 				user, password, net.JoinHostPort(host, port), database)
+			if !privateHost(host) {
+				config.DSN += "&tls=skip-verify"
+			}
 		}
 	}
 	var maxOpenErr, maxIdleErr, lifetimeErr error
@@ -224,6 +227,12 @@ func (c *Connector) Init(ctx context.Context) error {
 			return fmt.Errorf("db-connector: open %s: %w", driverName, err)
 		}
 		applyPool(db, poolDefaults(c.Config, dialect))
+		// Every connection to a memory database is a new empty one, so only one may exist.
+		if dialect == SQLite && (strings.HasPrefix(dsn, ":memory:") || strings.Contains(dsn, "mode=memory")) {
+			db.SetMaxOpenConns(1)
+			db.SetMaxIdleConns(1)
+			db.SetConnMaxLifetime(0)
+		}
 		if err := db.PingContext(ctx); err != nil {
 			_ = db.Close()
 			return fmt.Errorf("db-connector: connect %s: %w", dialect, err)
@@ -442,9 +451,39 @@ func normalizeMySQLDSN(dsn string) (string, error) {
 	database := strings.TrimPrefix(parsed.Path, "/")
 	normalized := fmt.Sprintf("%s@tcp(%s)/%s", userInfo, host, database)
 	if parsed.RawQuery != "" {
-		normalized += "?" + parsed.RawQuery
+		params := strings.Split(parsed.RawQuery, "&")
+		for i, param := range params {
+			params[i] = mysqlTLS(param)
+		}
+		normalized += "?" + strings.Join(params, "&")
 	}
 	return normalized, nil
+}
+
+// mysqlTLS [Private]: changes ssl-mode of a MySQL URL to the name the Go driver knows.
+func mysqlTLS(param string) string {
+	name, value, _ := strings.Cut(param, "=")
+	if name != "ssl-mode" && name != "sslmode" {
+		return param
+	}
+	switch strings.ToUpper(value) {
+	case "DISABLED", "DISABLE":
+		return "tls=false"
+	case "PREFERRED", "PREFER":
+		return "tls=preferred"
+	case "REQUIRED", "REQUIRE":
+		return "tls=skip-verify"
+	default:
+		return "tls=true"
+	}
+}
+
+// privateHost [Private]: reports whether a host is this computer or in a private network.
+func privateHost(host string) bool {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate()
+	}
+	return !strings.Contains(host, ".") || strings.HasPrefix(host, "/") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal")
 }
 
 // sqlitePragmas [Private]: adds the default SQLite settings to the DSN.
@@ -459,7 +498,7 @@ func sqlitePragmas(dsn string) string {
 	return dsn + separator + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate"
 }
 
-// ensureSQLiteDir [Private]: creates the folder of the SQLite file.
+// ensureSQLiteDir [Private]: creates the folder and the SQLite file, only for this system user.
 func ensureSQLiteDir(dsn string) error {
 	path := dsn
 	if index := strings.IndexByte(path, '?'); index >= 0 {
@@ -469,11 +508,17 @@ func ensureSQLiteDir(dsn string) error {
 	if path == "" || lower == ":memory:" || strings.HasPrefix(lower, "file:") {
 		return nil
 	}
-	dir := filepath.Dir(path)
-	if dir == "." || dir == "" {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
 		return nil
 	}
-	return os.MkdirAll(dir, 0o755)
+	if err != nil {
+		return err
+	}
+	return file.Close()
 }
 
 // firstEnv [Private]: returns the first variable that is set.

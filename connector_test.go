@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -465,5 +467,70 @@ func TestPoolDefaults(t *testing.T) {
 			t.Errorf("%s %d: max open = %d, want %d", c.dialect, c.config.MaxOpenConns, got, c.want)
 		}
 		_ = db.Close()
+	}
+}
+
+func TestEncryptionForPublicHosts(t *testing.T) {
+	for host, private := range map[string]bool{
+		"127.0.0.1": true, "::1": true, "10.0.0.5": true, "localhost": true, "db": true, "/run/postgresql": true, "pg.internal": true,
+		"db.example.com": false, "8.8.8.8": false,
+	} {
+		setEnv(t, map[string]string{"DB_DIALECT": "postgres", "DB_DSN": "", "DATABASE_URL": "", "POSTGRES_HOST": host, "POSTGRES_SSLMODE": "", "MYSQL_HOST": host})
+		if dsn := ConfigFromEnv().DSN; strings.HasSuffix(dsn, "sslmode=disable") != private || strings.HasSuffix(dsn, "sslmode=require") == private {
+			t.Errorf("postgres %s: %s", host, dsn)
+		}
+		t.Setenv("DB_DIALECT", "mysql")
+		if dsn := ConfigFromEnv().DSN; strings.Contains(dsn, "tls=skip-verify") == private {
+			t.Errorf("mysql %s: %s", host, dsn)
+		}
+	}
+	for param, want := range map[string]string{"ssl-mode=REQUIRED": "tls=skip-verify", "ssl-mode=VERIFY_IDENTITY": "tls=true", "ssl-mode=DISABLED": "tls=false", "charset=utf8mb4": "charset=utf8mb4"} {
+		dsn, err := normalizeMySQLDSN("mysql://u:p@db.example.com/app?parseTime=true&" + param)
+		if err != nil || dsn != "u:p@tcp(db.example.com:3306)/app?parseTime=true&"+want {
+			t.Errorf("%s: %s %v", param, dsn, err)
+		}
+	}
+}
+
+func TestMemoryDatabaseKeepsTables(t *testing.T) {
+	c, err := Open(context.Background(), Config{DSN: ":memory:", MaxOpenConns: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.DB.Exec("CREATE TABLE t (id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	failed := make(chan error, 20)
+	for range 20 {
+		go func() {
+			_, err := c.DB.Exec("INSERT INTO t VALUES (1)")
+			failed <- err
+		}()
+	}
+	for range 20 {
+		if err := <-failed; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSQLiteFileIsPrivate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	for range 2 {
+		c, err := Open(context.Background(), Config{DSN: filepath.Join(dir, "app.db")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.DB.Exec("CREATE TABLE IF NOT EXISTS t (id INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		for path, want := range map[string]os.FileMode{dir: 0o700, filepath.Join(dir, "app.db"): 0o600, filepath.Join(dir, "app.db-wal"): 0o600} {
+			info, err := os.Stat(path)
+			if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != want {
+				t.Errorf("%s = %v %v", path, info, err)
+			}
+		}
+		c.Close()
 	}
 }

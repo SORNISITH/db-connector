@@ -43,7 +43,7 @@ connector, err := dbconnector.Open(ctx, dbconnector.Config{
 | `DB_DIALECT` | `sqlite`, `postgres`/`postgresql`, or `mysql` |
 | `DB_DSN` / `DATABASE_URL` | Connection DSN |
 | `DB_DRIVER` | Driver override |
-| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SSLMODE` | PostgreSQL DSN parts |
+| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SSLMODE` | PostgreSQL DSN parts; `POSTGRES_SSLMODE` default: `disable` in a private network, `require` for other hosts |
 | `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` | MySQL DSN parts |
 | `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME` | Pool settings; a bad value is an error in `Init` |
 
@@ -72,10 +72,10 @@ connector, err := dbconnector.Open(ctx, dbconnector.Config{DB: existingDB, Diale
 
 | Method | Path | Returns |
 | --- | --- | --- |
-| `GET` | `/api/db/status` (demo, `StatusHandler()`) | health + tables, `200` / `503` |
+| `GET` | `/api/db/status` (demo, `StatusHandler()`) | health + tables, `200` / `503`; shows table names, only for admins |
 
 ```go
-router.GET("/api/db/status", gin.WrapH(connector.StatusHandler()))
+router.GET("/api/db/status", perms.Require("perm", "manage"), gin.WrapH(connector.StatusHandler()))
 ```
 
 ## Docker
