@@ -1,5 +1,7 @@
 # db-connector: One database connection for Go
 
+**[Example](https://sornisith.github.io/example/db-connector)**
+
 Opens SQLite, PostgreSQL or MySQL from a config or environment variables. It gives you a normal `*sql.DB` to share between modules, and a status handler that shows if the database is healthy.
 
 ## Configuration
